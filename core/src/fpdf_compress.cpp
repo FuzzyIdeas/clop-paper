@@ -2242,17 +2242,20 @@ class PaperFontOptimize {
     }
   }
 
-  // Whether a content stream, or a form it draws, sets a font.
-  bool ContentShowsText(const CPDF_Stream* st, int depth,
+  // Whether a content stream, or a form it draws, shows text. A stream without
+  // resources of its own uses the inherited ones.
+  bool ContentShowsText(const CPDF_Stream* st,
+                        const CPDF_Dictionary* inherited_res, int depth,
                         std::set<const CPDF_Object*>* seen) const {
     if (!st || depth > 8 || !seen->insert(st).second) return false;
     auto acc = pdfium::MakeRetain<CPDF_StreamAcc>(pdfium::WrapRetain(st));
     acc->LoadAllDataFiltered();
     const ByteString text(ByteStringView(acc->GetSpan()));
     if (acc->GetSpan().empty() && st->GetRawSize() > 0) return true;
-    if (text.Find("Tf").has_value()) return true;
+    if (text.Find("Tf").has_value() || text.Find("BT").has_value()) return true;
     RetainPtr<const CPDF_Dictionary> d = st->GetDict();
     RetainPtr<const CPDF_Dictionary> res = d ? d->GetDictFor("Resources") : nullptr;
+    if (!res) res = pdfium::WrapRetain(inherited_res);
     RetainPtr<const CPDF_Dictionary> xo = res ? res->GetDictFor("XObject") : nullptr;
     if (!xo) return false;
     CPDF_DictionaryLocker locker(xo);
@@ -2260,7 +2263,7 @@ class PaperFontOptimize {
       RetainPtr<const CPDF_Object> o = it.second ? it.second->GetDirect() : nullptr;
       const CPDF_Stream* f = o ? o->AsStream() : nullptr;
       if (f && f->GetDict() && f->GetDict()->GetNameFor("Subtype") == "Form" &&
-          ContentShowsText(f, depth + 1, seen))
+          ContentShowsText(f, res.Get(), depth + 1, seen))
         return true;
     }
     return false;
@@ -2297,16 +2300,17 @@ class PaperFontOptimize {
   // pattern, a soft mask group or a Type 3 glyph. PDFium parses that content
   // only while rendering, so the census never sees its glyphs. When such
   // text has no resources of its own, its fonts can't be told apart, and
-  // *unmapped is set.
-  std::unordered_set<uint32_t> FontFilesShownOutsideCensus(
-      bool* unmapped) const {
+  // *unmapped is set. PDFium also doesn't resolve a font that a graphics
+  // state sets, so the census counts its text under another font. Type 3
+  // glyphs are only dropped when the document has neither.
+  std::unordered_set<uint32_t> FontFilesShownOutsideCensus(bool* unmapped) {
     std::unordered_set<uint32_t> out;
-    std::set<const CPDF_Object*> text_seen;
     std::set<const CPDF_Object*> res_seen;
     auto hidden = [&](const CPDF_Stream* content,
                       const CPDF_Dictionary* own_res) {
       std::set<const CPDF_Object*> seen;
-      if (!ContentShowsText(content, 0, &seen)) return;
+      if (!ContentShowsText(content, own_res, 0, &seen)) return;
+      type3_census_unsafe_ = true;
       if (!own_res) {
         *unmapped = true;
         return;
@@ -2316,6 +2320,13 @@ class PaperFontOptimize {
     std::function<void(const CPDF_Dictionary*, int)> scan_dict =
         [&](const CPDF_Dictionary* d, int depth) {
           if (!d || depth > 4) return;
+          if (RetainPtr<const CPDF_Array> gs_font = d->GetArrayFor("Font")) {
+            type3_census_unsafe_ = true;
+            RetainPtr<const CPDF_Dictionary> f = gs_font->GetDictAt(0);
+            FontFileKind kind = kFontFile2_TT;
+            if (uint32_t ff = f ? ResolveSubsettableFontFile(f.Get(), &kind) : 0)
+              out.insert(ff);
+          }
           if (RetainPtr<const CPDF_Dictionary> sm = d->GetDictFor("SMask")) {
             RetainPtr<const CPDF_Stream> g = sm->GetStreamFor("G");
             if (g && g->GetDict())
@@ -2353,36 +2364,6 @@ class PaperFontOptimize {
     return out;
   }
 
-  bool DocumentMayShowTextOutsideCensus() const {
-    const uint32_t last = doc_->GetLastObjNum();
-    for (uint32_t i = 1; i <= last; ++i) {
-      RetainPtr<const CPDF_Object> obj = doc_->GetIndirectObject(i);
-      if (!obj) continue;
-      RetainPtr<const CPDF_Dictionary> d =
-          obj->IsStream() ? obj->AsStream()->GetDict()
-                          : pdfium::WrapRetain(obj->AsDictionary());
-      if (!d) continue;
-      if (d->GetIntegerFor("PatternType") == 1) return true;
-      if (d->GetNameFor("Subtype") == "Type3") {
-        RetainPtr<const CPDF_Dictionary> procs = d->GetDictFor("CharProcs");
-        if (!procs) continue;
-        CPDF_DictionaryLocker locker(std::move(procs));
-        for (const auto& it : locker) {
-          RetainPtr<const CPDF_Object> po = it.second ? it.second->GetDirect() : nullptr;
-          const CPDF_Stream* ps = po ? po->AsStream() : nullptr;
-          if (!ps) continue;
-          auto acc = pdfium::MakeRetain<CPDF_StreamAcc>(pdfium::WrapRetain(ps));
-          acc->LoadAllDataFiltered();
-          const ByteString text(ByteStringView(acc->GetSpan()));
-          if (text.Find("Tf").has_value() || text.Find("BT").has_value() ||
-              text.Find("Do").has_value())
-            return true;
-        }
-      }
-    }
-    return false;
-  }
-
   std::set<uint32_t> AcroFormFontObjnums() const {
     std::set<uint32_t> out;
     const CPDF_Dictionary* root = doc_->GetRoot();
@@ -2400,7 +2381,6 @@ class PaperFontOptimize {
 
   int SubsetType3Fonts() {
     if (type3_census_unsafe_ || type3_codes_.empty()) return 0;
-    if (DocumentMayShowTextOutsideCensus()) return 0;
     const std::set<uint32_t> form_fonts = AcroFormFontObjnums();
     int changed = 0;
     for (const auto& kv : type3_codes_) {
