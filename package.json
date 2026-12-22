@@ -1,0 +1,53 @@
+{
+  "name": "clop-paper",
+  "version": "1.1.3-clop.1",
+  "type": "module",
+  "description": "High-fidelity, content-preserving PDF compression engine",
+  "license": "AGPL-3.0-only",
+  "bin": {
+    "clop-paper": "dist/cli/bin/clop-paper.js"
+  },
+  "main": "dist/sdk/node/index.js",
+  "types": "dist/sdk/node/index.d.ts",
+  "scripts": {
+    "build": "node node_modules/tsc7/bin/tsc -p tsconfig.json",
+    "typecheck": "node node_modules/tsc7/bin/tsc -p tsconfig.json --noEmit",
+    "smoke": "npm run --silent build && node dist/scripts/smoke.js",
+    "test": "npm run --silent build && node --test dist/tests/*.test.js",
+    "lint": "eslint sdk cli/bin scripts tests",
+    "clop-paper": "npm run --silent build && node dist/cli/bin/clop-paper.js"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^22.0.0",
+    "eslint": "^10.9.1",
+    "tsc7": "npm:typescript@^7.0.2",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.68.0"
+  },
+  "files": [
+    "dist/sdk",
+    "dist/cli",
+    "NOTICE.md"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/sdk/node/index.d.ts",
+      "import": "./dist/sdk/node/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "keywords": [
+    "pdf",
+    "compression",
+    "pdfium",
+    "compress",
+    "optimize",
+    "jpegli",
+    "jbig2"
+  ],
+  "private": true
+}

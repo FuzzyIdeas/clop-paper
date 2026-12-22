@@ -1,0 +1,37 @@
+# libdeflate 1.26 (https://github.com/ebiggers/libdeflate), MIT. Only the zlib-format compressor is built:
+# its near-optimal parser at levels 10 to 12 packs streams tighter than zlib 9.
+# Tarball sha256 125856d4656e0feab660f94842f835923410c9281fedbcee64598c918da42b5a.
+config("libdeflate_config") {
+  include_dirs = [ "." ]
+}
+
+config("libdeflate_warnings") {
+  cflags_c = [
+    "-Wno-unused-function",
+    "-Wno-unused-parameter",
+    "-Wno-implicit-fallthrough",
+    "-Wno-shorten-64-to-32",
+    "-Wno-implicit-int-conversion",
+    "-Wno-sign-compare",
+  ]
+}
+
+source_set("libdeflate") {
+  configs += [ ":libdeflate_warnings" ]
+  public_configs = [ ":libdeflate_config" ]
+  cflags_c = [ "-fvisibility=hidden" ]
+  sources = [
+    "lib/adler32.c",
+    "lib/deflate_compress.c",
+    "lib/utils.c",
+    "lib/zlib_compress.c",
+  ]
+
+  # Both files are named cpu_features.c, and GN maps a source to an object file by its name.
+  if (current_cpu == "arm64" || current_cpu == "arm") {
+    sources += [ "lib/arm/cpu_features.c" ]
+  } else if (current_cpu == "x64" || current_cpu == "x86") {
+    sources += [ "lib/x86/cpu_features.c" ]
+  }
+  visibility = [ "//fpdfsdk:*" ]
+}
