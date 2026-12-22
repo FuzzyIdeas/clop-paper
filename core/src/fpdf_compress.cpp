@@ -6149,12 +6149,20 @@ class PaperImageRewrite {
       d->SetFor("BlackPoint", bp->Clone());
     auto g = d->SetNewFor<CPDF_Array>("Gamma");
     for (int i = 0; i < 3; ++i) g->AppendNew<CPDF_Number>(gamma);
-    // Each column of the matrix holds a third of the white point, so three
-    // equal components add up to the white point scaled as CalGray scales it.
+    // The share of the white point that each sRGB component holds. The shares
+    // add up to one, so three equal components give the white point scaled as
+    // CalGray scales it. Viewers such as MuPDF build a colour profile from the
+    // matrix and refuse one that can't be inverted, which rules out equal
+    // shares.
+    static constexpr float kGrayShare[3][3] = {
+        {0.4339f, 0.2126f, 0.0177f},
+        {0.3762f, 0.7152f, 0.1095f},
+        {0.1899f, 0.0722f, 0.8728f},
+    };
     auto m = d->SetNewFor<CPDF_Array>("Matrix");
-    for (int col = 0; col < 3; ++col)
+    for (const auto& component : kGrayShare)
       for (int row = 0; row < 3; ++row)
-        m->AppendNew<CPDF_Number>(wp->GetFloatAt(row) / 3.0f);
+        m->AppendNew<CPDF_Number>(wp->GetFloatAt(row) * component[row]);
     return out;
   }
 
