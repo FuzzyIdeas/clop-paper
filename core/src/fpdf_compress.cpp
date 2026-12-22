@@ -7598,9 +7598,10 @@ class PaperObjectDedup {
   // removed, so whatever only they referred to (an embedded font, an image,
   // an ICC profile) is left out of the file. A map shared by several pages
   // keeps every name that any of them draws, and a map that a form, pattern,
-  // Type 3 font or appearance also uses is left as it is. Marked content
-  // properties are kept, since optional content refers to them from outside
-  // the page.
+  // Type 3 font, appearance or form field also uses is left as it is. Marked
+  // content properties are kept, since optional content refers to them from
+  // outside the page. So are the default colour spaces, which apply to every
+  // device colour of the page without being named in its content.
   int PruneUndrawnResources() {
     static const char* const kPrunable[] = {
         "XObject", "Font", "ExtGState", "ColorSpace", "Pattern", "Shading",
@@ -7647,10 +7648,18 @@ class PaperObjectDedup {
         use.names.insert(names.begin(), names.end());
       }
     }
-    std::set<std::string> form_names;
     if (const CPDF_Dictionary* root = doc_->GetRoot()) {
-      if (RetainPtr<const CPDF_Dictionary> acro = root->GetDictFor("AcroForm"))
-        CollectNames(acro->GetByteStringFor("DA").c_str(), &form_names);
+      RetainPtr<const CPDF_Dictionary> acro = root->GetDictFor("AcroForm");
+      RetainPtr<const CPDF_Dictionary> form_res =
+          acro ? acro->GetDictFor("DR") : nullptr;
+      if (form_res) {
+        CPDF_DictionaryLocker locker(form_res);
+        for (const auto& it : locker) {
+          RetainPtr<const CPDF_Object> o = it.second ? it.second->GetDirect() : nullptr;
+          if (const CPDF_Dictionary* map = o ? o->AsDictionary() : nullptr)
+            nested.insert(map);
+        }
+      }
     }
     int removed = 0;
     for (auto& kv : maps) {
@@ -7662,8 +7671,9 @@ class PaperObjectDedup {
         for (const auto& it : locker) keys.push_back(it.first);
       }
       for (const ByteString& key : keys) {
-        const std::string name(key.c_str());
-        if (use.names.count(name) || form_names.count(name)) continue;
+        if (use.names.count(key.c_str()) || key == "DefaultGray" ||
+            key == "DefaultRGB" || key == "DefaultCMYK")
+          continue;
         use.map->RemoveFor(key.AsStringView());
         ++removed;
       }

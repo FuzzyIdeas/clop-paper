@@ -220,5 +220,11 @@
     "category": "mixed",
     "presets": "lossless,low,medium,high",
     "reasons": "run-failed (hang)"
+  },
+  {
+    "file": "default-color-space.pdf",
+    "category": "mixed",
+    "presets": "lossless,low,medium,high",
+    "reasons": "lossless-altered-pixels,severe-visual-degradation"
   }
 ]
