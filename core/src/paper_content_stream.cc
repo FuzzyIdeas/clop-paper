@@ -123,11 +123,11 @@ bool IsColorOperator(std::string_view op) {
 // Text extraction joins glyphs into words by comparing where one glyph ends
 // and the next starts, and a gap of a millionth of a point is enough to split
 // a word that is positioned glyph by glyph. Numbers of these operators keep
-// every digit.
+// every digit, and so does the matrix that a page sets around its text.
 bool IsTextPositionOperator(std::string_view op) {
-  return op == "Td" || op == "TD" || op == "Tm" || op == "Tc" || op == "Tw" ||
-         op == "Tz" || op == "TL" || op == "Ts" || op == "TJ" || op == "'" ||
-         op == "\"" || op == "Tf";
+  return op == "cm" || op == "Td" || op == "TD" || op == "Tm" || op == "Tc" ||
+         op == "Tw" || op == "Tz" || op == "TL" || op == "Ts" || op == "TJ" ||
+         op == "'" || op == "\"" || op == "Tf";
 }
 
 bool IsPathPaint(std::string_view op) {
